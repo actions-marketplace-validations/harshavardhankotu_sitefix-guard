@@ -1,4 +1,4 @@
-# SiteFix Launch Gate GitHub Action (Local Zero-Latency Execution via @ai-marketing/sitefix-core)
+﻿# SiteFix Launch Gate GitHub Action (Local Zero-Latency Execution via @ai-marketing/sitefix-core)
 #
 # Free Browser Tools for Website Owners:
 # - WhatsApp Link Preview Checker: https://ai-marketing-organization.onrender.com/tools/whatsapp-link-preview-checker
@@ -7,8 +7,8 @@
 # - JSON-LD Schema Tester:         https://ai-marketing-organization.onrender.com/tools/json-ld-tester
 # - Full Launch Gate & Fix-Pack:   https://ai-marketing-organization.onrender.com/tools/site-audit
 
-name: 'SiteFix Guard — Pre-Deploy Launch & SEO Auto-Fix'
-description: 'Deterministic pre-deploy website QA & auto-fix PRs for static builds (dist/build/out/public) and live URLs: meta, noindex, Open Graph, JSON-LD, robots.txt, and sitemap.xml.'
+name: 'SiteFix Guard â€” Pre-Deploy Launch & SEO Auto-Fix'
+description: 'Pre-deploy SEO, meta, robots & sitemap CI gate with deterministic source fixes and opt-in reviewable PRs.'
 author: 'Harshavardhan Kotu (SiteFix AI)'
 branding:
   icon: 'shield'
@@ -52,7 +52,7 @@ inputs:
     required: false
     default: '100'
   api-url:
-    description: 'SiteFix Launch Gate base URL used for ₹499 Fix-Pack checkout links and --unlock.'
+    description: 'SiteFix Launch Gate base URL used for â‚¹499 Fix-Pack checkout links and --unlock.'
     required: false
     default: 'https://ai-marketing-organization.onrender.com'
   auto-pr:
@@ -216,7 +216,7 @@ runs:
               console.log(`SiteFix Build Scanner: Status=${status} | Pages=${pagesScanned} | Critical=${criticalCount} | Warning=${warningCount} (Offline Execution)`);
             } else {
               console.log(`SiteFix Launch Gate Score: ${score}/100 | Failed Checks: ${failedChecks} | Critical: ${criticalCount} (Local Execution)`);
-              if (data.checkoutUrl) console.log(`Fix-Pack (₹499) + Verification Recheck: ${data.checkoutUrl}`);
+              if (data.checkoutUrl) console.log(`Fix-Pack (â‚¹499) + Verification Recheck: ${data.checkoutUrl}`);
             }
           ' "$REPORT_FILE"
         fi
@@ -335,7 +335,7 @@ runs:
                     `| \`${f.action}\` | \`${f.verificationStatus || r.verificationStatus}\` | \`${f.filePath}\` | \`${f.route}\` | \`${f.ruleId}\` |`
                   );
                   const md = [
-                    "## SiteFix Guard — Deterministic Pre-Deploy Remediation",
+                    "## SiteFix Guard â€” Deterministic Pre-Deploy Remediation",
                     "",
                     `- **Verification Status:** \`${r.verificationStatus || "UNKNOWN"}\` (\`${r.verificationMode || "UNKNOWN"}\`)`,
                     "",
