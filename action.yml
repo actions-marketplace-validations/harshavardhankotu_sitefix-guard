@@ -1,0 +1,425 @@
+# SiteFix Launch Gate GitHub Action (Local Zero-Latency Execution via @ai-marketing/sitefix-core)
+#
+# Free Browser Tools for Website Owners:
+# - WhatsApp Link Preview Checker: https://ai-marketing-organization.onrender.com/tools/whatsapp-link-preview-checker
+# - Open Graph Checker:            https://ai-marketing-organization.onrender.com/tools/open-graph-checker
+# - Robots & Sitemap Validator:    https://ai-marketing-organization.onrender.com/tools/robots-and-sitemap-validator
+# - JSON-LD Schema Tester:         https://ai-marketing-organization.onrender.com/tools/json-ld-tester
+# - Full Launch Gate & Fix-Pack:   https://ai-marketing-organization.onrender.com/tools/site-audit
+
+name: 'SiteFix Guard — Pre-Deploy Launch & SEO Auto-Fix'
+description: 'Deterministic pre-deploy website QA & auto-fix PRs for static builds (dist/build/out/public) and live URLs: meta, noindex, Open Graph, JSON-LD, robots.txt, and sitemap.xml.'
+author: 'Harshavardhan Kotu (SiteFix AI)'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  url:
+    description: 'Public website URL (staging or production) to audit when build-dir is not set.'
+    required: false
+    default: ''
+  build-dir:
+    description: 'Local static build output directory (e.g., dist, build, out, public) to scan offline across all routes.'
+    required: false
+    default: ''
+  html-file:
+    description: 'Optional single local pre-deploy HTML file path to audit against url.'
+    required: false
+    default: ''
+  base-url:
+    description: 'Intended production origin (e.g., https://example.com) used to verify canonical and sitemap.xml URLs in build-dir scans.'
+    required: false
+    default: ''
+  confirm-authorized:
+    description: "Set to 'true' when auditing a remote live URL to confirm ownership/authorization (optional for offline build-dir scans)."
+    required: false
+    default: ''
+  fail-on:
+    description: 'Failure threshold to exit 1: critical | warning | none (defaults to critical for build-dir scans).'
+    required: false
+    default: ''
+  config:
+    description: 'Optional path to sitefix.config.json (exclusions: ignoreRoutes, ignoreRules, baseUrl, failOn).'
+    required: false
+    default: ''
+  fail-on-critical:
+    description: 'Fail the workflow step (exit 1) if any CRITICAL launch defect is detected (true/false).'
+    required: false
+    default: 'false'
+  max-pages:
+    description: 'Maximum number of HTML pages to scan in build-dir mode (default: 100).'
+    required: false
+    default: '100'
+  api-url:
+    description: 'SiteFix Launch Gate base URL used for ₹499 Fix-Pack checkout links and --unlock.'
+    required: false
+    default: 'https://ai-marketing-organization.onrender.com'
+  auto-pr:
+    description: "Opt-in automated remediation PR when build-dir finds fixable defects ('true' | 'false', default 'false')."
+    required: false
+    default: 'false'
+  source-dir:
+    description: 'Durable repository source directory for auto-pr remediation writes (defaults to build-dir).'
+    required: false
+    default: ''
+  rebuild-cmd:
+    description: 'Optional rebuild command run after durable source writes when source-dir differs from build-dir (e.g. npm run build).'
+    required: false
+    default: ''
+  fix-critical-indexing:
+    description: "Allow auto-fix to remove accidental noindex or Disallow: / blocks ('true' | 'false', default 'false')."
+    required: false
+    default: 'false'
+  pr-branch-prefix:
+    description: 'Branch name prefix for opt-in remediation PRs (never commits directly to main).'
+    required: false
+    default: 'sitefix/remediation'
+  github-token:
+    description: 'GitHub token used to push remediation branches and open PRs when auto-pr is enabled.'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  score:
+    description: 'Deterministic SiteFix Launch Gate audit score (0-100, URL/--html-file mode).'
+    value: ${{ steps.sitefix-scan.outputs.score }}
+  failed_checks:
+    description: 'Total count of failing/warning launch checks.'
+    value: ${{ steps.sitefix-scan.outputs.failed_checks }}
+  critical-count:
+    description: 'Count of CRITICAL defects detected.'
+    value: ${{ steps.sitefix-scan.outputs.critical-count }}
+  warning-count:
+    description: 'Count of WARNING defects detected.'
+    value: ${{ steps.sitefix-scan.outputs.warning-count }}
+  pages-scanned:
+    description: 'Total number of HTML pages scanned.'
+    value: ${{ steps.sitefix-scan.outputs.pages-scanned }}
+  status:
+    description: 'Overall gate status (PASS, WARN, or FAIL).'
+    value: ${{ steps.sitefix-scan.outputs.status }}
+  report-path:
+    description: 'Path to the machine-readable JSON scan report file.'
+    value: ${{ steps.sitefix-scan.outputs.report-path }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run SiteFix Launch Gate Audit (Local)
+      id: sitefix-scan
+      shell: bash
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_BUILD_DIR: ${{ inputs.build-dir }}
+        INPUT_HTML_FILE: ${{ inputs.html-file }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_CONFIRM_AUTHORIZED: ${{ inputs.confirm-authorized }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FAIL_ON_CRITICAL: ${{ inputs.fail-on-critical }}
+        INPUT_MAX_PAGES: ${{ inputs.max-pages }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_AUTO_PR: ${{ inputs.auto-pr }}
+        INPUT_SOURCE_DIR: ${{ inputs.source-dir }}
+        INPUT_REBUILD_CMD: ${{ inputs.rebuild-cmd }}
+        INPUT_FIX_CRITICAL_INDEXING: ${{ inputs.fix-critical-indexing }}
+        INPUT_PR_BRANCH_PREFIX: ${{ inputs.pr-branch-prefix }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+
+        CLI_ENTRY="${{ github.action_path }}/action-dist/cli.mjs"
+        if [ ! -f "$CLI_ENTRY" ]; then
+          echo "::error::Missing prebuilt SiteFix Action entrypoint at $CLI_ENTRY." >&2
+          exit 2
+        fi
+
+        REPORT_FILE="${RUNNER_TEMP:-/tmp}/sitefix-report-${GITHUB_RUN_ID:-local}-$$.json"
+        CLI_ARGS=(--source action --api-url "$INPUT_API_URL" --format json --report-file "$REPORT_FILE")
+
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          CLI_ARGS+=(--summary-file "$GITHUB_STEP_SUMMARY")
+        fi
+
+        if [ -n "${INPUT_BUILD_DIR:-}" ]; then
+          if [ -n "${INPUT_FAIL_ON:-}" ]; then
+            CLI_ARGS+=(--fail-on "$INPUT_FAIL_ON")
+          else
+            CLI_ARGS+=(--fail-on critical)
+          fi
+          CLI_ARGS+=(--dir "$INPUT_BUILD_DIR" --max-pages "${INPUT_MAX_PAGES:-100}")
+          if [ -n "${INPUT_CONFIG:-}" ]; then
+            CLI_ARGS+=(--config "$INPUT_CONFIG")
+          fi
+          if [ -n "${INPUT_BASE_URL:-}" ]; then
+            CLI_ARGS+=(--base-url "$INPUT_BASE_URL")
+          elif [ -n "${INPUT_URL:-}" ]; then
+            CLI_ARGS+=(--base-url "$INPUT_URL")
+          fi
+        else
+          if [ -n "${INPUT_FAIL_ON:-}" ]; then
+            CLI_ARGS+=(--fail-on "$INPUT_FAIL_ON")
+          elif [ "${INPUT_FAIL_ON_CRITICAL:-false}" = "true" ]; then
+            CLI_ARGS+=(--fail-on critical)
+          fi
+          if [ -z "${INPUT_URL:-}" ]; then
+            echo "::error::Provide either build-dir or url input to SiteFix Launch Gate." >&2
+            exit 2
+          fi
+          if [ "${INPUT_CONFIRM_AUTHORIZED:-}" != "true" ]; then
+            echo "::error::Authorization required: set confirm-authorized: 'true' to confirm you own or are authorized to audit the target URL." >&2
+            exit 2
+          fi
+          CLI_ARGS=("$INPUT_URL" --confirm-authorized "${CLI_ARGS[@]}")
+          if [ -n "${INPUT_HTML_FILE:-}" ]; then
+            CLI_ARGS+=(--html-file "$INPUT_HTML_FILE")
+          fi
+        fi
+
+        set +e
+        node "$CLI_ENTRY" "${CLI_ARGS[@]}" > /dev/null
+        EXIT_CODE=$?
+        set -e
+
+        if [ -s "$REPORT_FILE" ]; then
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const reportPath = process.argv[1];
+            const data = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+            const isDir = Boolean(data.summary && Array.isArray(data.pages));
+            const criticalCount = isDir ? (data.summary.criticalCount ?? 0) : (data.criticalCount ?? 0);
+            const warningCount = isDir ? (data.summary.warningCount ?? 0) : Math.max(0, (data.failedChecks ?? 0) - criticalCount);
+            const failedChecks = isDir ? (criticalCount + warningCount) : (data.failedChecks ?? 0);
+            const pagesScanned = isDir ? (data.pagesScanned ?? 0) : 1;
+            const status = isDir
+              ? (data.summary.status || "PASS")
+              : (criticalCount > 0 ? "FAIL" : failedChecks > 0 ? "WARN" : "PASS");
+            const score = isDir ? (criticalCount > 0 ? 0 : warningCount > 0 ? 75 : 100) : (data.score ?? 0);
+
+            if (process.env.GITHUB_OUTPUT) {
+              fs.appendFileSync(
+                process.env.GITHUB_OUTPUT,
+                [
+                  `score=${score}`,
+                  `failed_checks=${failedChecks}`,
+                  `critical-count=${criticalCount}`,
+                  `warning-count=${warningCount}`,
+                  `pages-scanned=${pagesScanned}`,
+                  `status=${status}`,
+                  `report-path=${reportPath}`
+                ].join("\n") + "\n"
+              );
+            }
+
+            if (isDir) {
+              console.log(`SiteFix Build Scanner: Status=${status} | Pages=${pagesScanned} | Critical=${criticalCount} | Warning=${warningCount} (Offline Execution)`);
+            } else {
+              console.log(`SiteFix Launch Gate Score: ${score}/100 | Failed Checks: ${failedChecks} | Critical: ${criticalCount} (Local Execution)`);
+              if (data.checkoutUrl) console.log(`Fix-Pack (₹499) + Verification Recheck: ${data.checkoutUrl}`);
+            }
+          ' "$REPORT_FILE"
+        fi
+
+        if [ "${INPUT_AUTO_PR:-false}" = "true" ] && [ -n "${INPUT_BUILD_DIR:-}" ] && [ -s "$REPORT_FILE" ]; then
+          EVENT_NAME="${GITHUB_EVENT_NAME:-}"
+          REF_TYPE="${GITHUB_REF_TYPE:-}"
+          RAW_REF="${GITHUB_REF:-}"
+          REF_NAME="${GITHUB_REF_NAME:-}"
+
+          ALLOW_AUTO_PR="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ALLOW_AUTO_PR="true"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ "$REF_TYPE" = "tag" ] || [[ "$RAW_REF" == refs/tags/* ]]; then
+              ALLOW_AUTO_PR="false"
+            elif [ "$REF_TYPE" = "branch" ] || [[ "$RAW_REF" == refs/heads/* ]] || [ -n "$REF_NAME" ]; then
+              ALLOW_AUTO_PR="true"
+            fi
+          fi
+
+          if [ "$ALLOW_AUTO_PR" != "true" ]; then
+            echo "::notice::Skipping SiteFix auto-PR on event ${EVENT_NAME:-unknown} (ref ${RAW_REF:-${REF_NAME:-unknown}})."
+          else
+            FIXABLE_DEFECTS=$(node --input-type=commonjs -e '
+              const fs = require("fs");
+              const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              const c = data.summary?.criticalCount ?? 0;
+              const w = data.summary?.warningCount ?? 0;
+              console.log(c + w);
+            ' "$REPORT_FILE")
+
+            if [ "${FIXABLE_DEFECTS:-0}" -gt 0 ]; then
+              FIX_REPORT_FILE="${RUNNER_TEMP:-/tmp}/sitefix-fix-report-${GITHUB_RUN_ID:-local}-$$.json"
+              PR_BODY_FILE="${RUNNER_TEMP:-/tmp}/sitefix-pr-body-${GITHUB_RUN_ID:-local}-$$.md"
+              EFFECTIVE_FIX_FAIL_ON="${INPUT_FAIL_ON:-critical}"
+              FIX_ARGS=(fix --dir "$INPUT_BUILD_DIR" --write --fail-on "$EFFECTIVE_FIX_FAIL_ON" --max-pages "${INPUT_MAX_PAGES:-100}" --format json --report-file "$FIX_REPORT_FILE")
+              if [ -n "${INPUT_SOURCE_DIR:-}" ]; then
+                FIX_ARGS+=(--source-dir "$INPUT_SOURCE_DIR")
+              fi
+              if [ -n "${INPUT_REBUILD_CMD:-}" ]; then
+                FIX_ARGS+=(--rebuild-cmd "$INPUT_REBUILD_CMD")
+              fi
+              if [ "${INPUT_FIX_CRITICAL_INDEXING:-false}" = "true" ]; then
+                FIX_ARGS+=(--fix-critical-indexing)
+              fi
+              if [ -n "${INPUT_CONFIG:-}" ]; then
+                FIX_ARGS+=(--config "$INPUT_CONFIG")
+              fi
+              if [ -n "${INPUT_BASE_URL:-}" ]; then
+                FIX_ARGS+=(--base-url "$INPUT_BASE_URL")
+              elif [ -n "${INPUT_URL:-}" ]; then
+                FIX_ARGS+=(--base-url "$INPUT_URL")
+              fi
+              if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                FIX_ARGS+=(--summary-file "$GITHUB_STEP_SUMMARY")
+              fi
+
+              set +e
+              node "$CLI_ENTRY" "${FIX_ARGS[@]}" > /dev/null
+              FIX_EXIT=$?
+              set -e
+
+              if [ "$FIX_EXIT" -ne 0 ] && [ "$FIX_EXIT" -ne 1 ]; then
+                echo "::error::SiteFix remediation failed with exit code $FIX_EXIT; aborting PR creation." >&2
+                exit 2
+              fi
+              if [ ! -s "$FIX_REPORT_FILE" ] || ! node --input-type=commonjs -e '
+                const fs = require("fs");
+                const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                if (!d || typeof d !== "object" || !Array.isArray(d.modifiedFiles) || !d.beforeSummary || !d.afterSummary) {
+                  process.exit(1);
+                }
+              ' "$FIX_REPORT_FILE"; then
+                echo "::error::Missing or invalid SiteFix remediation report ($FIX_REPORT_FILE); aborting PR creation." >&2
+                exit 2
+              fi
+              if [ "$FIX_EXIT" -eq 1 ]; then
+                EXIT_CODE=1
+              fi
+
+              STAGED_LIST_FILE="${RUNNER_TEMP:-/tmp}/sitefix-modified-files-${GITHUB_RUN_ID:-local}-$$.txt"
+              node --input-type=commonjs -e '
+                const fs = require("fs");
+                const path = require("path");
+                const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const protectedPrefixes = ["owner/", ".agents/", ".agent/", ".github/", ".git/", "node_modules/"];
+                const protectedPatterns = [
+                  /(?:^|\/)\.env(?:\.|$)/i,
+                  /(?:^|\/)gemini\.md$/i,
+                  /(?:^|\/)[^/]*rzp[^/]*\.csv$/i,
+                  /\.(?:pem|key|p12|pfx|sqlite|sqlite3|db)(?:-(?:wal|shm))?$/i
+                ];
+                const files = Array.isArray(r.modifiedFiles) ? r.modifiedFiles : [];
+                const safeFiles = [];
+                for (const rel of files) {
+                  const clean = String(rel || "").replace(/\\/g, "/").replace(/^\/+/, "");
+                  if (!clean || clean.includes("..") || clean.includes("\0")) continue;
+                  const lower = clean.toLowerCase();
+                  if (protectedPrefixes.some(p => lower === p.slice(0, -1) || lower.startsWith(p))) continue;
+                  if (protectedPatterns.some(pat => pat.test(clean))) continue;
+                  if (fs.existsSync(path.resolve(process.cwd(), clean))) {
+                    safeFiles.push(clean);
+                  }
+                }
+                fs.writeFileSync(process.argv[2], safeFiles.join("\n") + (safeFiles.length ? "\n" : ""), "utf8");
+              ' "$FIX_REPORT_FILE" "$STAGED_LIST_FILE"
+
+              if [ -s "$STAGED_LIST_FILE" ]; then
+                node --input-type=commonjs -e '
+                  const fs = require("fs");
+                  const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                  const b = r.beforeSummary || {};
+                  const a = r.afterSummary || {};
+                  const rows = (r.appliedFixes || []).map(f =>
+                    `| \`${f.action}\` | \`${f.verificationStatus || r.verificationStatus}\` | \`${f.filePath}\` | \`${f.route}\` | \`${f.ruleId}\` |`
+                  );
+                  const md = [
+                    "## SiteFix Guard — Deterministic Pre-Deploy Remediation",
+                    "",
+                    `- **Verification Status:** \`${r.verificationStatus || "UNKNOWN"}\` (\`${r.verificationMode || "UNKNOWN"}\`)`,
+                    "",
+                    "### Before -> After Summary",
+                    "",
+                    "| Metric | Before | After |",
+                    "| --- | ---: | ---: |",
+                    `| **Gate Status** | **${b.status || "UNKNOWN"}** | **${a.status || "UNKNOWN"}** |`,
+                    `| **CRITICAL** | \`${b.criticalCount ?? 0}\` | \`${a.criticalCount ?? 0}\` |`,
+                    `| **WARNING** | \`${b.warningCount ?? 0}\` | \`${a.warningCount ?? 0}\` |`,
+                    `| **Total Findings** | \`${b.totalFindings ?? 0}\` | \`${a.totalFindings ?? 0}\` |`,
+                    "",
+                    `- **Verified Resolved in Build:** ${(r.verifiedResolvedRuleIds || []).map(x => `\`${x}\``).join(", ") || "_(none)_"}`,
+                    ...(Array.isArray(r.appliedToSourceRuleIds) && r.appliedToSourceRuleIds.length > 0
+                      ? [`- **Applied to Source (Rebuild Required):** ${r.appliedToSourceRuleIds.map(x => `\`${x}\``).join(", ")}`]
+                      : []),
+                    "",
+                    "### Modified Files",
+                    "",
+                    "| Action | Verification | File | Route | Rules |",
+                    "| --- | --- | --- | --- | --- |",
+                    ...rows,
+                    "",
+                    "```diff",
+                    r.unifiedDiff || "",
+                    "```"
+                  ].join("\n");
+                  fs.writeFileSync(process.argv[2], md + "\n", "utf8");
+                ' "$FIX_REPORT_FILE" "$PR_BODY_FILE"
+
+                TARGET_BASE="${GITHUB_REF_NAME:-}"
+                if [ -z "$TARGET_BASE" ] && [[ "$RAW_REF" == refs/heads/* ]]; then
+                  TARGET_BASE="${RAW_REF#refs/heads/}"
+                fi
+                if [ "$TARGET_BASE" = "HEAD" ] || [ -z "$TARGET_BASE" ]; then
+                  TARGET_BASE="main"
+                fi
+                PREFIX="${INPUT_PR_BRANCH_PREFIX:-sitefix/remediation}"
+                SANITIZED_REF=$(printf '%s' "$TARGET_BASE" | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-*//;s/-*$//')
+                PR_BRANCH="${PREFIX}/${SANITIZED_REF:-main}"
+                if [ "$PR_BRANCH" = "main" ] || [ "$PR_BRANCH" = "master" ]; then
+                  echo "::error::Refusing to commit directly to protected branch $PR_BRANCH." >&2
+                  exit 2
+                fi
+
+                git config user.name "sitefix-launch-gate[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git fetch origin "+refs/heads/$PR_BRANCH:refs/remotes/origin/$PR_BRANCH" >/dev/null 2>&1 || true
+                git checkout -B "$PR_BRANCH"
+                while IFS= read -r rel_file; do
+                  if [ -n "$rel_file" ]; then
+                    git add -- "$rel_file"
+                  fi
+                done < "$STAGED_LIST_FILE"
+
+                if [ -n "$(git diff --cached --name-only)" ]; then
+                  git commit -m "fix(sitefix): apply deterministic pre-deploy SEO & discoverability fixes"
+                  if git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null 2>&1; then
+                    REMOTE_OID=$(git rev-parse "refs/remotes/origin/$PR_BRANCH" 2>/dev/null || echo "")
+                    if [ -n "$REMOTE_OID" ]; then
+                      git push --force-with-lease="refs/heads/${PR_BRANCH}:${REMOTE_OID}" -u origin "$PR_BRANCH"
+                    else
+                      git push --force-with-lease -u origin "$PR_BRANCH"
+                    fi
+                  else
+                    git push -u origin "$PR_BRANCH"
+                  fi
+                  export GH_TOKEN="${INPUT_GITHUB_TOKEN:-${GH_TOKEN:-}}"
+                  EXISTING_PR=$(gh pr list --head "$PR_BRANCH" --base "$TARGET_BASE" --state open --json number --jq '.[0].number // empty')
+                  if [ -n "$EXISTING_PR" ]; then
+                    gh pr edit "$EXISTING_PR" --body-file "$PR_BODY_FILE"
+                  else
+                    gh pr create --base "$TARGET_BASE" --head "$PR_BRANCH" --title "fix(sitefix): deterministic pre-deploy website remediation" --body-file "$PR_BODY_FILE"
+                  fi
+                else
+                  echo "SiteFix Auto-PR: zero validated file diffs staged; skipping PR creation."
+                fi
+              else
+                echo "SiteFix Auto-PR: zero auto-fixable file changes produced; exiting cleanly without creating PR."
+              fi
+            else
+              echo "SiteFix Auto-PR: zero fixable defects found; skipping PR creation."
+            fi
+          fi
+        fi
+
+        exit "$EXIT_CODE"
